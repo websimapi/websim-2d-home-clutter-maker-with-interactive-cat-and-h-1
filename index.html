@@ -1,0 +1,862 @@
+<html><head><base href="https://websim.ai">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+<title>2D Home Clutter Maker with Interactive Cat and Human</title>
+<style>
+  body, html { 
+    font-family: Arial, sans-serif; 
+    margin: 0; 
+    padding: 0; 
+    height: 100%; 
+    width: 100%; 
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+  #app-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+  }
+  #canvas-container {
+    flex-grow: 1;
+    position: relative;
+  }
+  #canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .panel {
+    position: absolute;
+    background-color: rgba(255, 255, 255, 0.9);
+    border-radius: 10px;
+    padding: 10px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+    overflow-y: auto;
+    max-height: 80%;
+    opacity: 0;
+    pointer-events: none;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-100%);
+    max-width: 90%;
+    width: 300px;
+  }
+  .panel.visible { 
+    transform: translateX(-50%) translateY(0); 
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .panel-toggle {
+    position: absolute;
+    background-color: rgba(255, 255, 255, 0.9);
+    border: none;
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    font-size: 24px;
+    line-height: 50px;
+    text-align: center;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    z-index: 1000;
+    cursor: pointer;
+    user-select: none;
+  }
+  #controls-toggle { top: 10px; left: 10px; }
+  #furniture-toggle { top: 10px; right: 10px; }
+  #clutter-toggle { bottom: 10px; left: 50%; transform: translateX(-50%); }
+  .control-group { margin-bottom: 10px; }
+  .furniture-controls, .clutter-item { 
+    display: inline-block; 
+    margin: 2px;
+    padding: 5px;
+    background-color: #f0f0f0;
+    border-radius: 5px;
+    text-align: center;
+  }
+  .color-input { 
+    width: 20px; 
+    height: 20px; 
+    padding: 0; 
+    margin: 2px; 
+    vertical-align: middle;
+  }
+  #score { 
+    position: absolute; 
+    top: 10px; 
+    left: 50%; 
+    transform: translateX(-50%);
+    font-size: 18px; 
+    font-weight: bold; 
+    background-color: rgba(255, 255, 255, 0.9);
+    padding: 5px 10px;
+    border-radius: 5px;
+  }
+  #furniture-menu {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 5px;
+  }
+  .furniture-controls button {
+    width: 100%;
+    margin-bottom: 5px;
+  }
+  #add-cat, #add-human {
+    position: absolute;
+    bottom: 10px;
+    padding: 10px;
+    background-color: #4CAF50;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  #add-cat { right: 10px; }
+  #add-human { right: 120px; }
+  #trashbin {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    width: 60px;
+    height: 60px;
+    background-color: #FF6347;
+    border-radius: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 30px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="app-container">
+  <div id="canvas-container">
+    <canvas id="canvas"></canvas>
+  </div>
+  
+  <button id="controls-toggle" class="panel-toggle">⚙️</button>
+  <div id="controls-panel" class="panel">
+    <h3>Room Settings</h3>
+    <div class="control-group">
+      <label for="floor-color">Floor Color:</label>
+      <input type="color" id="floor-color" value="#8B4513">
+    </div>
+    <div class="control-group">
+      <label for="floor-texture">Floor Texture:</label>
+      <input type="file" id="floor-texture" accept="image/*">
+    </div>
+    <div class="control-group">
+      <label for="wall-color">Wall Color:</label>
+      <input type="color" id="wall-color" value="#F5F5DC">
+    </div>
+    <div class="control-group">
+      <label for="wall-texture">Wall Texture:</label>
+      <input type="file" id="wall-texture" accept="image/*">
+    </div>
+    <button id="save-image">Save as PNG</button>
+  </div>
+
+  <button id="furniture-toggle" class="panel-toggle">🪑</button>
+  <div id="furniture-panel" class="panel">
+    <h3>Add Furniture</h3>
+    <div id="furniture-menu"></div>
+  </div>
+
+  <button id="clutter-toggle" class="panel-toggle">🧸</button>
+  <div id="clutter-panel" class="panel">
+    <h3>Add Clutter</h3>
+    <div>
+      <button id="prev-emojis">&lt;</button>
+      <div id="clutter-items" style="display: inline-block;"></div>
+      <button id="next-emojis">&gt;</button>
+    </div>
+    <input type="text" id="emoji-search" placeholder="Search emojis...">
+  </div>
+
+  <div id="score">Room Score: 0</div>
+  <button id="add-cat">Add Cat</button>
+  <button id="add-human">Add Human</button>
+  <div id="trashbin">🗑️</div>
+</div>
+
+<script>
+const canvas = new fabric.Canvas('canvas', {
+  width: window.innerWidth,
+  height: window.innerHeight,
+  selection: false
+});
+
+let roomScore = 0;
+let currentEmojiIndex = 0;
+const emojis = '🗑️🚮📰📄🗞️📑📃📦🗃️🚬🦴🍳🥣🥗🥫🧂🌶️🍴🍽️☕🍵🧃🥤🍺🍻🥂🍾🧸🎮⚽🏀🏈⚾🎾🎱🎲🧩🧶🧵🪡🧷👚👕👖👔👗👙👠🥿🧦🧤🧣🎩🧢👒👑🧼🪒🧴🧻🛁🚿🚽🧹🧺🛠️🧰🔩⚙️🗜️🪓🧱🧲🧮✂️📌📎🖇️📏📐🔒🗝️🔏🔐🔑🔨⛏️🗡️🔫🏹🛡️🔭🔬🧪🧫🧬🧲🧮💊💉🌡️🩸🩹🩺🚪🪑🛋️🛏️🚽🚿🛁🧺🧹🧼🧽🧻🛒🎁🎈🎉🎊🎎🎏🎐🏮✉️📩📨📧💌📮📪📫📬📭📦🗳️🛢️🛒🛍️🎒👝👛👜💼🧳👓🕶️🥽🥼👔👕👖🧣🧤🧦👗👘👙👚👛👜👝🛍️🎒👞👟👠👡👢👑👒🎩🧢🎓⛑️📿💄💍💎🔇🔈🔉🔊📢📣📯🔔🔕🎼🎵🎶🎙️🎚️🎛️📻📺📼📹🎥📽️🎞️📞☎️📟📠💽💾💿📀📸📷📹🎥📽️🎞️📱📲💻🖥️🖨️⌨️🖱️🖲️🕹️🗜️💽💾💿📀🧮💸💵💴💶💷💰💳💎⚖️⛓️⛏️⚒️🛠️🗡️🔫🏹🛡️🛡️📿🔗🕯️🧯🛢️🔋🔌💡🔦🔆🔅🔌📱📲💻🖥️🖨️⌨️🖱️🖲️🕹️🗜️💽💾💾💿📀🧮💸💵💴💶💷💰💳💎⚖️⛓️⛏️⚒️🛠️🗡️🔫🏹🛡️📿🔗🕯️🧯🛢️🔋🔌💡🔦🔆🔅🔅🕯️🪔🧯';
+const emojiArray = Array.from(emojis);
+
+const defaultFloorTexture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+const defaultWallTexture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
+
+let floor, wall;
+
+function initBackground() {
+  floor = new fabric.Rect({
+    left: 0,
+    top: canvas.height * 0.3,
+    width: canvas.width,
+    height: canvas.height * 0.7,
+    fill: '#8B4513',
+    selectable: false
+  });
+
+  wall = new fabric.Rect({
+    left: 0,
+    top: 0,
+    width: canvas.width,
+    height: canvas.height * 0.3,
+    fill: '#F5F5DC',
+    selectable: false
+  });
+
+  canvas.add(floor, wall);
+  canvas.sendToBack(floor);
+  canvas.sendToBack(wall);
+  canvas.renderAll();
+}
+
+initBackground();
+
+function loadTexture(url, target) {
+  fabric.Image.fromURL(url, (img) => {
+    img.set({
+      left: target.left,
+      top: target.top,
+      width: target.width,
+      height: target.height,
+      selectable: false
+    });
+    canvas.remove(target);
+    canvas.add(img);
+    canvas.sendToBack(img);
+    if (target === floor) {
+      floor = img;
+    } else {
+      wall = img;
+    }
+    canvas.renderAll();
+  });
+}
+
+function handleTextureChange(e, target) {
+  const file = e.target.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = (f) => loadTexture(f.target.result, target);
+    reader.readAsDataURL(file);
+  }
+}
+
+function handleColorChange(e, target) {
+  target.set('fill', e.target.value);
+  canvas.renderAll();
+}
+
+document.getElementById('floor-texture').addEventListener('change', (e) => handleTextureChange(e, floor));
+document.getElementById('wall-texture').addEventListener('change', (e) => handleTextureChange(e, wall));
+document.getElementById('floor-color').addEventListener('input', (e) => handleColorChange(e, floor));
+document.getElementById('wall-color').addEventListener('input', (e) => handleColorChange(e, wall));
+
+const furnitureShapes = {
+  bookshelf: [
+    { type: 'rect', props: { width: 80, height: 160, fill: '#8B4513' } },
+    { type: 'rect', props: { width: 80, height: 10, top: 30, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 80, height: 10, top: 70, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 80, height: 10, top: 110, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 80, height: 10, top: 150, fill: '#A0522D' } }
+  ],
+  table: [
+    { type: 'rect', props: { width: 120, height: 10, fill: '#DEB887' } },
+    { type: 'rect', props: { width: 10, height: 70, left: 0, top: 10, fill: '#DEB887' } },
+    { type: 'rect', props: { width: 10, height: 70, left: 110, top: 10, fill: '#DEB887' } }
+  ],
+  desk: [
+    { type: 'rect', props: { width: 140, height: 10, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 40, height: 50, left: 0, top: 10, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 40, height: 50, left: 100, top: 10, fill: '#A0522D' } }
+  ],
+  trashcan: [
+    { type: 'path', props: { path: 'M -20 0 Q -20 -30 0 -30 L 0 -30 Q 20 -30 20 0 Z', fill: '#708090' } },
+    { type: 'rect', props: { width: 44, height: 5, top: -32, left: -22, fill: '#2F4F4F' } }
+  ],
+  bed: [
+    { type: 'rect', props: { width: 200, height: 100, fill: '#F0E68C' } },
+    { type: 'rect', props: { width: 210, height: 40, top: -20, left: -5, fill: '#DAA520' } },
+    { type: 'rect', props: { width: 190, height: 90, top: 5, left: 5, fill: '#FFFFFF' } },
+    { type: 'rect', props: { width: 60, height: 30, top: -15, left: 70, fill: '#FFA07A' } }
+  ],
+  chair: [
+    { type: 'rect', props: { width: 40, height: 40, fill: '#8B4513' } },
+    { type: 'rect', props: { width: 40, height: 60, top: -60, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 5, height: 20, left: 0, top: 40, fill: '#8B4513' } },
+    { type: 'rect', props: { width: 5, height: 20, left: 35, top: 40, fill: '#8B4513' } }
+  ],
+  lamp: [
+    { type: 'rect', props: { width: 30, height: 100, fill: '#D3D3D3' } },
+    { type: 'triangle', props: { width: 60, height: 40, top: -40, left: -15, fill: '#FFFFE0' } }
+  ],
+  plant: [
+    { type: 'circle', props: { radius: 20, fill: '#228B22' } },
+    { type: 'triangle', props: { width: 40, height: 60, top: -60, left: -20, fill: '#32CD32' } },
+    { type: 'rect', props: { width: 30, height: 30, top: 20, left: -15, fill: '#8B4513' } }
+  ],
+  rug: [
+    { type: 'ellipse', props: { rx: 100, ry: 50, fill: '#DDA0DD', stroke: '#BA55D3', strokeWidth: 3 } }
+  ],
+  sofa: [
+    { type: 'rect', props: { width: 180, height: 80, fill: '#4682B4' } },
+    { type: 'rect', props: { width: 180, height: 40, top: -40, fill: '#4169E1' } },
+    { type: 'rect', props: { width: 40, height: 40, left: -20, fill: '#4169E1' } },
+    { type: 'rect', props: { width: 40, height: 40, left: 160, fill: '#4169E1' } }
+  ],
+  tv: [
+    { type: 'rect', props: { width: 120, height: 80, fill: '#000000' } },
+    { type: 'rect', props: { width: 100, height: 60, top: 10, left: 10,  fill: '#4F4F4F' } },
+    { type: 'rect', props: { width: 60, height: 10, top: 80, left: 30, fill: '#A9A9A9' } }
+  ],
+  dresser: [
+    { type: 'rect', props: { width: 140, height: 80, fill: '#8B4513' } },
+    { type: 'rect', props: { width: 130, height: 5, top: 25, left: 5, fill: '#A0522D' } },
+    { type: 'rect', props: { width: 130, height: 5, top: 50, left: 5, fill: '#A0522D' } },
+    { type: 'circle', props: { radius: 5, top: 40, left: 65, fill: '#FFD700' } }
+  ]
+};
+
+function createFurnitureControls() {
+  const furnitureMenu = document.getElementById('furniture-menu');
+  Object.keys(furnitureShapes).forEach(type => {
+    const controlGroup = document.createElement('div');
+    controlGroup.className = 'furniture-controls';
+    
+    const addButton = document.createElement('button');
+    addButton.textContent = type;
+    addButton.id = `add-${type}`;
+    controlGroup.appendChild(addButton);
+
+    furnitureShapes[type].forEach((shape, index) => {
+      const colorInput = document.createElement('input');
+      colorInput.type = 'color';
+      colorInput.className = 'color-input';
+      colorInput.value = shape.props.fill;
+      colorInput.addEventListener('input', (e) => {
+        shape.props.fill = e.target.value;
+      });
+      controlGroup.appendChild(colorInput);
+    });
+
+    furnitureMenu.appendChild(controlGroup);
+  });
+}
+
+createFurnitureControls();
+
+function addFurniture(type) {
+  const shapes = furnitureShapes[type].map(shape => {
+    let fabricShape;
+    switch(shape.type) {
+      case 'rect': fabricShape = new fabric.Rect(shape.props); break;
+      case 'path': fabricShape = new fabric.Path(shape.props.path, shape.props); break;
+      case 'triangle': fabricShape = new fabric.Triangle(shape.props); break;
+      case 'circle': fabricShape = new fabric.Circle(shape.props); break;
+      case 'ellipse': fabricShape = new fabric.Ellipse(shape.props); break;
+    }
+    return fabricShape;
+  });
+
+  const furniture = new fabric.Group(shapes, {
+    left: Math.random() * (canvas.width - 200) + 100,
+    top: Math.random() * (canvas.height * 0.7) + canvas.height * 0.3,
+    hasControls: true,
+    hasBorders: true,
+    type: 'furniture'
+  });
+
+  canvas.add(furniture);
+  canvas.renderAll();
+  updateScore(10);
+}
+
+Object.keys(furnitureShapes).forEach(type => {
+  document.getElementById(`add-${type}`).addEventListener('click', () => addFurniture(type));
+});
+
+function addClutterItem(emoji) {
+  const text = new fabric.Text(emoji, {
+    left: Math.random() * (canvas.width - 60) + 30,
+    top: Math.random() * (canvas.height * 0.7) + canvas.height * 0.3,
+    fontSize: 30,
+    selectable: true,
+    hasControls: true,
+    hasBorders: true,
+    type: 'clutter'
+  });
+  canvas.add(text);
+  canvas.renderAll();
+  updateScore(1);
+}
+
+function displayEmojis(startIndex) {
+  const clutterItems = document.getElementById('clutter-items');
+  clutterItems.innerHTML = '';
+  for (let i = startIndex; i < startIndex + 7 && i < emojiArray.length; i++) {
+    const span = document.createElement('span');
+    span.className = 'clutter-item';
+    span.textContent = emojiArray[i];
+    span.addEventListener('click', () => addClutterItem(emojiArray[i]));
+    clutterItems.appendChild(span);
+  }
+}
+
+displayEmojis(currentEmojiIndex);
+
+document.getElementById('prev-emojis').addEventListener('click', () => {
+  if (currentEmojiIndex > 0) {
+    currentEmojiIndex -= 7;
+    displayEmojis(currentEmojiIndex);
+  }
+});
+
+document.getElementById('next-emojis').addEventListener('click', () => {
+  if (currentEmojiIndex + 7 < emojiArray.length) {
+    currentEmojiIndex += 7;
+    displayEmojis(currentEmojiIndex);
+  }
+});
+
+document.getElementById('emoji-search').addEventListener('input', (e) => {
+  const searchTerm = e.target.value.toLowerCase();
+  const filteredEmojis = emojiArray.filter(emoji => emoji.toLowerCase().includes(searchTerm));
+  currentEmojiIndex = 0;
+  displayEmojis(currentEmojiIndex);
+});
+
+function updateScore(points) {
+  roomScore += points;
+  document.getElementById('score').textContent = `Room Score: ${roomScore}`;
+}
+
+document.getElementById('save-image').addEventListener('click', () => {
+  canvas.getElement().toBlob((blob) => {
+    const link = document.createElement('a');
+    link.download = 'room_clutter.png';
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }, 'image/png');
+});
+
+// Panel toggle functionality with long press
+const panels = ['controls', 'furniture', 'clutter'];
+panels.forEach(panel => {
+  const toggle = document.getElementById(`${panel}-toggle`);
+  const panelElement = document.getElementById(`${panel}-panel`);
+  
+  let pressTimer;
+  let isPanelVisible = false;
+
+  function showPanel() {
+    panels.forEach(otherPanel => {
+      if (otherPanel !== panel) {
+        document.getElementById(`${otherPanel}-panel`).classList.remove('visible');
+      }
+    });
+    panelElement.classList.add('visible');
+    isPanelVisible = true;
+  }
+
+  function hidePanel() {
+    panelElement.classList.remove('visible');
+    isPanelVisible = false;
+  }
+
+  function togglePanel() {
+    if (isPanelVisible) {
+      hidePanel();
+    } else {
+      showPanel();
+    }
+  }
+
+  function startPress() {
+    pressTimer = setTimeout(togglePanel, 500);
+  }
+
+  function endPress() {
+    clearTimeout(pressTimer);
+  }
+
+  toggle.addEventListener('mousedown', startPress);
+  toggle.addEventListener('touchstart', startPress, { passive: true });
+  toggle.addEventListener('mouseup', endPress);
+  toggle.addEventListener('mouseleave', endPress);
+  toggle.addEventListener('touchend', endPress);
+  toggle.addEventListener('touchcancel', endPress);
+});
+
+// Resize canvas on window resize
+function resizeCanvas() {
+  canvas.setDimensions({width: window.innerWidth, height: window.innerHeight});
+  floor.set({width: canvas.width, height: canvas.height * 0.7, top: canvas.height * 0.3});
+  wall.set({width: canvas.width, height: canvas.height * 0.3});
+  canvas.renderAll();
+}
+
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// Prevent scrolling on mobile devices
+document.body.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+}, { passive: false });
+
+// Cat animation and interaction
+let cat;
+
+function createCat() {
+  const catBody = new fabric.Ellipse({
+    rx: 30,
+    ry: 20,
+    fill: '#FFA500',
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const catHead = new fabric.Circle({
+    radius: 15,
+    fill: '#FFA500',
+    left: 25,
+    top: -10,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const catEar1 = new fabric.Triangle({
+    width: 15,
+    height: 20,
+    fill: '#FFA500',
+    left: 18,
+    top: -25,
+    angle: 20,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const catEar2 = new fabric.Triangle({
+    width: 15,
+    height: 20,
+    fill: '#FFA500',
+    left: 32,
+    top: -25,
+    angle: -20,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const catTail = new fabric.Path('M 0 0 Q 20 -20, 40 0', {
+    fill: '',
+    stroke: '#FFA500',
+    strokeWidth: 5,
+    left: -35,
+    top: 0,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  cat = new fabric.Group([catBody, catHead, catEar1, catEar2, catTail], {
+    left: Math.random() * (canvas.width - 100) + 50,
+    top: Math.random() * (canvas.height * 0.7 - 100) + canvas.height * 0.3 + 50,
+    hasControls: false,
+    hasBorders: false,
+    selectable: true,
+    type: 'cat'
+  });
+
+  canvas.add(cat);
+  animateCat();
+}
+
+function animateCat() {
+  const speed = 2;
+  let dx = (Math.random() - 0.5) * speed;
+  let dy = (Math.random() - 0.5) * speed;
+
+  function animate() {
+    if (!cat.isMoving) {
+      cat.left += dx;
+      cat.top += dy;
+
+      if (cat.left < 0 || cat.left > canvas.width - cat.width) {
+        dx = -dx;
+      }
+      if (cat.top < canvas.height * 0.3 || cat.top > canvas.height - cat.height) {
+        dy = -dy;
+      }
+
+      cat.setCoords();
+      interactWithFurniture();
+    }
+
+    canvas.renderAll();
+    fabric.util.requestAnimFrame(animate);
+  }
+
+  animate();
+}
+
+function interactWithFurniture() {
+  canvas.forEachObject((obj) => {
+    if (obj !== cat && obj !== floor && obj !== wall && cat.intersectsWithObject(obj)) {
+      const interaction = Math.random();
+      if (interaction < 0.3) {
+        // Scratch
+        obj.animate('angle', obj.angle + 5, {
+          duration: 100,
+          onChange: canvas.renderAll.bind(canvas),
+          onComplete: () => {
+            obj.animate('angle', obj.angle - 5, {
+              duration: 100,
+              onChange: canvas.renderAll.bind(canvas)
+            });
+          }
+        });
+      } else if (interaction < 0.6) {
+        // Push
+        const angle = Math.atan2(obj.top - cat.top, obj.left - cat.left);
+        obj.left += Math.cos(angle) * 5;
+        obj.top += Math.sin(angle) * 5;
+      } else {
+        // Sleep on
+        cat.isMoving = true;
+        cat.animate('scaleX', 0.8, {
+          duration: 500,
+          onChange: canvas.renderAll.bind(canvas)
+        });
+        cat.animate('scaleY', 0.8, {
+          duration: 500,
+          onChange: canvas.renderAll.bind(canvas),
+          onComplete: () => {
+            setTimeout(() => {
+              cat.animate('scaleX', 1, {
+                duration: 500,
+                onChange: canvas.renderAll.bind(canvas)
+              });
+              cat.animate('scaleY', 1, {
+                duration: 500,
+                onChange: canvas.renderAll.bind(canvas),
+                onComplete: () => {
+                  cat.isMoving = false;
+                }
+              });
+            }, 2000);
+          }
+        });
+      }
+    }
+  });
+}
+
+document.getElementById('add-cat').addEventListener('click', createCat);
+
+// Human object and interaction
+let human;
+
+function createHuman() {
+  const humanBody = new fabric.Rect({
+    width: 30,
+    height: 60,
+    fill: '#87CEEB',
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const humanHead = new fabric.Circle({
+    radius: 15,
+    fill: '#FFA07A',
+    top: -45,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const humanLeg1 = new fabric.Rect({
+    width: 10,
+    height: 30,
+    fill: '#4682B4',
+    top: 60,
+    left: -10,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const humanLeg2 = new fabric.Rect({
+    width: 10,
+    height: 30,
+    fill: '#4682B4',
+    top: 60,
+    left: 10,
+    originX: 'center',
+    originY: 'center'
+  });
+
+  const humanArm1 = new fabric.Rect({
+    width: 10,
+    height: 40,
+    fill: '#87CEEB',
+    top: -10,
+    left: -20,
+    originX: 'center',
+    originY: 'center',
+    angle: 20
+  });
+
+  const humanArm2 = new fabric.Rect({
+    width: 10,
+    height: 40,
+    fill: '#87CEEB',
+    top: -10,
+    left: 20,
+    originX: 'center',
+    originY: 'center',
+    angle: -20
+  });
+
+  human = new fabric.Group([humanBody, humanHead, humanLeg1, humanLeg2, humanArm1, humanArm2], {
+    left: Math.random() * (canvas.width - 100) + 50,
+    top: Math.random() * (canvas.height * 0.7 - 100) + canvas.height * 0.3 + 50,
+    hasControls: false,
+    hasBorders: false,
+    selectable: true,
+    type: 'human'
+  });
+
+  canvas.add(human);
+  animateHuman();
+}
+
+function animateHuman() {
+  const speed = 3;
+  let dx = (Math.random() - 0.5) * speed;
+  let dy = (Math.random() - 0.5) * speed;
+  let holdingClutter = null;
+
+  function animate() {
+    if (!human.isMoving) {
+      human.left += dx;
+      human.top += dy;
+
+      if (human.left < 0 || human.left > canvas.width - human.width) {
+        dx = -dx;
+      }
+      if (human.top < canvas.height * 0.3 || human.top > canvas.height - human.height) {
+        dy = -dy;
+      }
+
+      human.setCoords();
+      interactWithClutter();
+    }
+
+    canvas.renderAll();
+    fabric.util.requestAnimFrame(animate);
+  }
+
+  function interactWithClutter() {
+    canvas.forEachObject((obj) => {
+      if (obj.type === 'clutter' && human.intersectsWithObject(obj)) {
+        if (!holdingClutter) {
+          holdingClutter = obj;
+          obj.set({
+            left: human.left,
+            top: human.top - 50
+          });
+        } else if (obj !== holdingClutter) {
+          // Drop the current clutter at the new clutter's location
+          const dropX = obj.left;
+          const dropY = obj.top;
+          holdingClutter.set({
+            left: dropX,
+            top: dropY
+          });
+          
+          // Pick up the new clutter
+          holdingClutter = obj;
+          obj.set({
+            left: human.left,
+            top: human.top - 50
+          });
+        }
+      }
+    });
+
+    if (holdingClutter) {
+      holdingClutter.set({
+        left: human.left,
+        top: human.top - 50
+      });
+    }
+  }
+
+  animate();
+}
+
+document.getElementById('add-human').addEventListener('click', createHuman);
+
+// Trashbin functionality
+const trashbin = document.getElementById('trashbin');
+
+function isOverTrashbin(obj) {
+  const trashbinRect = trashbin.getBoundingClientRect();
+  const objCenter = obj.getCenterPoint();
+  return (
+    objCenter.x > trashbinRect.left &&
+    objCenter.x < trashbinRect.right &&
+    objCenter.y > trashbinRect.top &&
+    objCenter.y < trashbinRect.bottom
+  );
+}
+
+canvas.on('object:moving', function(e) {
+  const obj = e.target;
+  if (isOverTrashbin(obj)) {
+    trashbin.style.backgroundColor = '#FF0000';
+  } else {
+    trashbin.style.backgroundColor = '#FF6347';
+  }
+});
+
+canvas.on('object:modified', function(e) {
+  const obj = e.target;
+  if (isOverTrashbin(obj)) {
+    canvas.remove(obj);
+    updateScore(-10); // Deduct points for deleting an item
+    trashbin.style.backgroundColor = '#FF6347';
+  }
+});
+
+// Initialize the room with some furniture and clutter
+function initializeRoom() {
+  addFurniture('sofa');
+  addFurniture('table');
+  addFurniture('bookshelf');
+  addFurniture('lamp');
+  addClutterItem('📚');
+  addClutterItem('🖥️');
+  addClutterItem('🧸');
+  addClutterItem('🎨');
+  createCat();
+  createHuman();
+}
+
+initializeRoom();
+
+</script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body></html>
